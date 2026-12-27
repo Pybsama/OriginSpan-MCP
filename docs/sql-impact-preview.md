@@ -40,7 +40,23 @@ Expect zero flagged reads. The legacy output alias does not read the removed col
 - Use regular UTF-8 .sql files up to 1 MiB each. A failed query parse leaves a gap for that file. Joins, stars, nested scopes and ambiguous ordering may also produce gaps. SQLGlot is a parser, not a database validator.
 - Advisory completion returns zero including findings or gaps. Invalid migrations and file errors fail the command. Inspect both findings and gaps. Never infer deployment safety from an empty list.
 
-No automatic Git comparison, embedded application queries, JPA bindings, dynamic SQL, general dependency traversal or runtime checks are included here. The existing review command retains its knowledge-review behavior.
+## Compare Git revisions automatically
+
+From an approved local Git checkout, use a branch, tag or commit already present locally.
+
+```console
+originspan impact --base origin/main
+originspan impact --base origin/main --head HEAD --format json
+```
+
+1. Resolve both revisions and their unique merge base. Missing history or ambiguous bases stop the comparison. The JSON comparison object records the resolved target in `requested_base`, the merge base in `base` and the selected commit in `head`.
+2. Require exactly one new eligible .sql migration under a directory named migration or migrations (case insensitive). An edited, deleted or second eligible migration fails the command. Supply files explicitly for different layouts.
+3. Check **all eligible head SQL files outside migration directories**, including unchanged reports. Each finding carries a Git blob ID. Paths are relative to the repository root. Read the cited version with `git show HEAD:report.sql`, substituting the recorded head hash and path.
+4. Inspect gaps. Filtered paths and symlinks ending in .sql are counted without displaying names. The repository source exclusions apply. No eligible consumers yields partial coverage. Submodules, uncommitted edits, SQL embedded in code and previous deployments are outside scope.
+
+The preview reads Git objects without switching branches. Use a complete local checkout and Git with support for `rev-parse --end-of-options`. One database and consistent search path are assumed across the checkout. The comparison reads at most 5,000 eligible head inputs including the migration and 32 MiB of combined blob content. Each input is limited to 1 MiB. Excess inputs fail the command. This does not validate prior schema state, infer deployment order or attribute the cause of an existing stale reference.
+
+Embedded application queries, JPA bindings, dynamic SQL, general dependency traversal and runtime checks are outside this preview. The existing review command retains its knowledge-review behavior.
 
 ## Contributor baseline
 
