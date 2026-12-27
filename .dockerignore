@@ -13,7 +13,6 @@
 !src/**
 !demo
 !demo/**
-!.container-build
 !.container-build/*.whl
 
 # Test target and render validation inputs (Dockerfile test target)
@@ -23,7 +22,6 @@
 !scripts/**
 !render.yaml
 !Dockerfile.render
-!evaluations
 !evaluations/fixtures
 !evaluations/fixtures/**
 
@@ -35,3 +33,14 @@
 **/*.egg-info/**
 **/.pytest_cache
 **/.pytest_cache/**
+
+# Exclude nested secrets, credentials, local state, and private data inside allowlisted trees
+**/.*
+**/*.env
+**/*.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.sqlite*
+**/*.db

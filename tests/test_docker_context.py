@@ -1,70 +1,258 @@
 from __future__ import annotations
 
+import os
+import posixpath
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DOCKERIGNORE_PATH = REPO_ROOT / ".dockerignore"
 
 
-def _pattern_to_regex(pattern: str) -> re.Pattern[str]:
-    """Translate a Dockerignore glob pattern to an anchored regex over POSIX paths."""
-    cleaned = pattern.lstrip("/")
-    i = 0
-    out = ["^"]
-    n = len(cleaned)
-    while i < n:
-        ch = cleaned[i]
-        if ch == "*":
-            if i + 1 < n and cleaned[i + 1] == "*":
-                if i + 2 < n and cleaned[i + 2] == "/":
-                    out.append("(?:.+/)?")
-                    i += 3
-                else:
-                    out.append(".*")
-                    i += 2
-            else:
-                out.append("[^/]*")
-                i += 1
-        elif ch == "?":
-            out.append("[^/]")
-            i += 1
-        elif ch == "[":
-            end = cleaned.find("]", i + 1)
-            if end == -1:
-                out.append(re.escape(ch))
-                i += 1
-            else:
-                out.append(cleaned[i : end + 1])
-                i = end + 1
-        else:
-            out.append(re.escape(ch))
-            i += 1
-    out.append("$")
-    return re.compile("".join(out))
+import os
+import posixpath
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+SEP = "/"
+_PATTERN_CHARS = "*[]?^" + chr(92)
 
 
-def _load_dockerignore_rules(path: Path) -> list[tuple[bool, str, re.Pattern[str]]]:
-    rules: list[tuple[bool, str, re.Pattern[str]]] = []
-    for raw_line in path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
+def _clean(pattern: str) -> str:
+    # Go filepath.Clean for slash paths (POSIX).
+    if pattern == "":
+        return "."
+    rooted = pattern.startswith("/")
+    parts: list[str] = []
+    for part in pattern.split("/"):
+        if part in ("", "."):
             continue
-        negated = line.startswith("!")
-        pattern = line[1:].strip() if negated else line
+        if part == "..":
+            if parts and parts[-1] != "..":
+                parts.pop()
+                continue
+            if rooted:
+                continue
+        parts.append(part)
+    out = "/".join(parts)
+    if rooted:
+        return "/" + out
+    return out or "."
+
+
+def read_dockerignore(path: Path) -> list[str]:
+    excludes: list[str] = []
+    text = path.read_bytes()
+    if text.startswith(b"\xef\xbb\xbf"):
+        text = text[3:]
+    for index, raw in enumerate(text.decode("utf-8").split("\n")):
+        pattern = raw[:-1] if raw.endswith("\r") else raw
+        if pattern.startswith("#"):
+            continue
+        pattern = pattern.strip()
         if not pattern:
             continue
-        rules.append((negated, pattern, _pattern_to_regex(pattern)))
-    return rules
+        invert = pattern[0] == "!"
+        if invert:
+            pattern = pattern[1:].strip()
+        if pattern:
+            pattern = _clean(pattern)
+            if len(pattern) > 1 and pattern[0] == "/":
+                pattern = pattern[1:]
+        if invert:
+            pattern = "!" + pattern
+        excludes.append(pattern)
+    return excludes
 
 
-def _is_included_in_context(rel_path: str, rules: list[tuple[bool, str, re.Pattern[str]]]) -> bool:
-    """Evaluate Docker's last-match-wins .dockerignore rules for a relative POSIX path."""
-    normalized = rel_path.strip("/")
+@dataclass
+class Pattern:
+    exclusion: bool
+    cleaned: str
+    kind: str = "unknown"
+    regex: re.Pattern[str] | None = None
+
+    def match(self, path: str) -> bool:
+        if self.kind == "unknown":
+            self._compile()
+        if self.kind == "exact":
+            return path == self.cleaned
+        if self.kind == "prefix":
+            return path.startswith(self.cleaned[:-2])
+        if self.kind == "suffix":
+            return self.match_suffix(path)
+        assert self.regex is not None
+        return self.regex.match(path) is not None
+
+    def _compile(self) -> None:
+        pattern = self.cleaned
+        reg = "^"
+        kind = "exact"
+        i = 0
+        n = len(pattern)
+        while i < n:
+            ch = pattern[i]
+            if ch == "*":
+                if i + 1 < n and pattern[i + 1] == "*":
+                    starts = i == 0
+                    i += 1
+                    if i + 1 < n and pattern[i + 1] == SEP:
+                        i += 1
+                    if i + 1 >= n:
+                        if kind == "exact":
+                            kind = "prefix"
+                        else:
+                            reg += ".*"
+                            kind = "regexp"
+                    else:
+                        reg += "(.*" + SEP + ")?"
+                        kind = "regexp"
+                    if starts:
+                        kind = "suffix"
+                else:
+                    reg += "[^" + SEP + "]*"
+                    kind = "regexp"
+            elif ch == "?":
+                reg += "[^" + SEP + "]"
+                kind = "regexp"
+            elif ch in ".+()|{}$":
+                reg += "\\" + ch
+            elif ch == "\\":
+                if i + 1 < n:
+                    i += 1
+                    reg += "\\" + pattern[i]
+                    kind = "regexp"
+                else:
+                    reg += "\\"
+            elif ch in "[]":
+                reg += ch
+                kind = "regexp"
+            else:
+                reg += ch
+            i += 1
+        if kind == "regexp":
+            reg += "$"
+            self.regex = re.compile(reg)
+        self.kind = kind
+
+    def match_suffix(self, path: str) -> bool:
+        suffix = self.cleaned[2:]
+        if path.endswith(suffix):
+            return True
+        return bool(suffix) and suffix[0] == SEP and path == suffix[1:]
+
+
+class Matcher:
+    def __init__(self, patterns: list[str]) -> None:
+        self.patterns: list[Pattern] = []
+        self.exclusions = False
+        for p in patterns:
+            p = p.strip()
+            if not p:
+                continue
+            p = _clean(p)
+            exclusion = False
+            if p[0] == "!":
+                if len(p) == 1:
+                    raise ValueError('illegal exclusion pattern: "!"')
+                exclusion = True
+                p = p[1:]
+                self.exclusions = True
+            self.patterns.append(Pattern(exclusion, p))
+
+    def matches_using_parent_results(self, file: str, parent: list[bool] | None) -> tuple[bool, list[bool]]:
+        matched = False
+        info = [False] * len(self.patterns)
+        for i, pattern in enumerate(self.patterns):
+            match = False
+            if parent:
+                match = parent[i]
+            if not match:
+                if pattern.exclusion != matched:
+                    continue
+                match = pattern.match(file)
+                if not match and not parent:
+                    parent_path = posixpath.dirname(file) if file != "/" else "/"
+                    if file and parent_path != ".":
+                        dirs = parent_path.split(SEP)
+                        for k in range(len(dirs)):
+                            match = pattern.match(SEP.join(dirs[: k + 1]))
+                            if match:
+                                break
+            info[i] = match
+            if match:
+                matched = not pattern.exclusion
+        return matched, info
+
+    def matches_or_parent_matches(self, file: str) -> bool:
+        return self.matches_using_parent_results(file, None)[0]
+
+
+def _without_trailing_glob(p: Pattern) -> str:
+    s = p.cleaned
+    if s.endswith(SEP + "**"):
+        s = s[: -3]
+    if s.endswith(SEP + "*"):
+        s = s[: -2]
+    return s
+
+
+def context_includes(root: Path, dockerignore: Path) -> set[str]:
+    """Return relative POSIX paths (files and dirs) BuildKit would send from root."""
+    patterns = read_dockerignore(dockerignore)
+    pm = Matcher(patterns)
+    only_prefix_exceptions = True
+    for p in pm.patterns:
+        if p.exclusion and any(c in _without_trailing_glob(p) for c in _PATTERN_CHARS):
+            only_prefix_exceptions = False
+            break
+
+    included: set[str] = set()
+
+    def walk(directory: Path, rel: str, parent_info: list[bool] | None, parent_skipped_chain: list) -> None:
+        try:
+            entries = sorted(os.scandir(directory), key=lambda e: e.name)
+        except OSError:
+            return
+        for entry in entries:
+            child_rel = entry.name if not rel else rel + "/" + entry.name
+            ignored, info = pm.matches_using_parent_results(child_rel, parent_info)
+            is_dir = entry.is_dir(follow_symlinks=False)
+            if ignored:
+                if not is_dir:
+                    continue
+                if only_prefix_exceptions:
+                    if not pm.exclusions:
+                        continue
+                    dir_slash = child_rel + "/"
+                    descend = any(
+                        pat.exclusion and (_without_trailing_glob(pat) + "/").startswith(dir_slash)
+                        for pat in pm.patterns
+                    )
+                    if not descend:
+                        continue
+                # excluded dir but still walked; not itself included
+                if is_dir:
+                    walk(Path(entry.path), child_rel, info, parent_skipped_chain)
+                continue
+            included.add(child_rel)
+            if is_dir:
+                walk(Path(entry.path), child_rel, info, parent_skipped_chain)
+
+    walk(root, "", None, [])
+    return included
+
+
+def _chain_included(rel_path: str, matcher: Matcher) -> bool:
+    """Return whether BuildKit would send this file, using parent-directory match results."""
+    info: list[bool] | None = None
     ignored = False
-    for negated, _pattern, regex in rules:
-        if regex.match(normalized):
-            ignored = not negated
+    current = ""
+    for part in rel_path.strip("/").split("/"):
+        current = part if not current else current + "/" + part
+        ignored, info = matcher.matches_using_parent_results(current, info)
     return not ignored
 
 
@@ -83,14 +271,13 @@ def _dockerfile_copy_sources(dockerfile: Path) -> list[str]:
 
 
 def test_dockerignore_uses_default_deny_allowlist() -> None:
-    rules = _load_dockerignore_rules(DOCKERIGNORE_PATH)
+    rules = read_dockerignore(DOCKERIGNORE_PATH)
     assert rules, ".dockerignore must not be empty"
-    negated, pattern, _ = rules[0]
-    assert not negated and pattern in {"*", "**"}, ".dockerignore must start with a default-deny rule"
+    assert rules[0] in {"*", "**"}, ".dockerignore must start with a default-deny rule"
 
 
 def test_dockerignore_excludes_synthetic_workspace_secrets_and_customer_fixtures() -> None:
-    rules = _load_dockerignore_rules(DOCKERIGNORE_PATH)
+    matcher = Matcher(read_dockerignore(DOCKERIGNORE_PATH))
     disallowed = [
         ".env",
         ".env.local",
@@ -112,13 +299,28 @@ def test_dockerignore_excludes_synthetic_workspace_secrets_and_customer_fixtures
         "src/originspan.egg-info/PKG-INFO",
         ".pytest_cache/README.md",
         ".container-build/leaked.env",
+        ".container-build/notes.txt",
+        "evaluations/manifest.json",
+        "evaluations/private-notes.json",
+        "evaluations/leaked.env",
+        "src/diamond_mcp/.env",
+        "src/diamond_mcp/.secrets/token.txt",
+        "src/diamond_mcp/private.pem",
+        "src/diamond_mcp/local.sqlite3",
+        "src/nested/deep/customer.sqlite",
+        "demo/.env",
+        "demo/sub/leaked.env",
+        "scripts/.env",
+        "scripts/sub/.env",
+        "tests/.env",
+        "tests/data/leaked.env",
     ]
-    leaked = [path for path in disallowed if _is_included_in_context(path, rules)]
+    leaked = [path for path in disallowed if _chain_included(path, matcher)]
     assert leaked == [], f"Unexpected workspace paths allowed into Docker context: {leaked}"
 
 
 def test_dockerignore_retains_all_production_test_and_render_dockerfile_inputs() -> None:
-    rules = _load_dockerignore_rules(DOCKERIGNORE_PATH)
+    matcher = Matcher(read_dockerignore(DOCKERIGNORE_PATH))
     required_files = [
         "pyproject.toml",
         "README_PYPI.md",
@@ -127,15 +329,19 @@ def test_dockerignore_retains_all_production_test_and_render_dockerfile_inputs()
         "requirements-semantic-tested.txt",
         "src/originspan/__init__.py",
         "src/diamond_mcp/server.py",
+        "src/diamond_mcp/viewer/index.html",
         "demo/README.md",
+        "demo/bank-of-anthos.zip",
         "tests/test_docker_context.py",
         "scripts/validate_render.py",
+        "scripts/resolve_docker_extras.py",
         "render.yaml",
         "Dockerfile.render",
         "evaluations/fixtures/sample.txt",
+        "evaluations/fixtures/ambiguous/unknown.py",
         ".container-build/originspan-0.0.0-py3-none-any.whl",
     ]
-    missing = [path for path in required_files if not _is_included_in_context(path, rules)]
+    missing = [path for path in required_files if not _chain_included(path, matcher)]
     assert missing == [], f"Required Dockerfile inputs excluded by .dockerignore: {missing}"
 
     for name in ("Dockerfile", "Dockerfile.render", "Dockerfile.render-semantic", "Dockerfile.package"):
@@ -144,6 +350,6 @@ def test_dockerignore_retains_all_production_test_and_render_dockerfile_inputs()
             continue
         for src in _dockerfile_copy_sources(df):
             sample = src.replace("*.whl", "originspan-0.0.0-py3-none-any.whl").rstrip("/")
-            assert _is_included_in_context(sample, rules), (
+            assert _chain_included(sample, matcher), (
                 f"{name} COPY source {src!r} is excluded by .dockerignore"
             )
