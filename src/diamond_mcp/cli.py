@@ -18,6 +18,10 @@ def main():
     parser.add_argument("--root", type=Path, action="append", help="Trusted local source root; repeatable")
     parser.add_argument("--project", default=getenv("DIAMOND_PROJECT", "local"))
     commands = parser.add_subparsers(dest="command", required=True)
+    impact = commands.add_parser("impact", help="Preview a PostgreSQL column change against explicit SQL files")
+    impact.add_argument("--migration", type=Path, required=True)
+    impact.add_argument("--format", choices=("text", "json"), default="text")
+    impact.add_argument("queries", type=Path, nargs="+", help="Post-change SELECT files for the same database")
     migration = commands.add_parser("migrate", help="Initialize/version the production catalog (run before shared servers)")
     migration.add_argument("--native-scoped", action="store_true",
                            help="Explicitly provision static scoped-native vector schema (PostgreSQL only)")
@@ -68,6 +72,11 @@ def main():
     add_commands(commands)
     args = parser.parse_args()
     try:
+        if args.command == "impact":
+            from .sql_impact import compare, render
+            report = compare(args.migration, args.queries)
+            print(json.dumps(report, indent=2) if args.format == "json" else render(report))
+            return
         if args.command in {"models", "discover", "escalation-export", "evaluate-offline"}:
             from .offline.cli import execute
             execute(args)
