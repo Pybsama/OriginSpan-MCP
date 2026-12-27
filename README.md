@@ -1,8 +1,12 @@
-# 🧭 OriginSpan MCP
+# OriginSpan MCP
 
-**A field named `C_ID` deserves more context than a confident guess.**
+**Find the query you forgot to update. Follow the evidence back to the code.**
 
-Explore what an application does, what talks to what, where fields appear, and how SQL transforms them. OriginSpan brings source references, recorded relationships and visible gaps to the investigation.
+A migration renames `orders.customer_id`. Your application builds. A monthly report still reads the old column, and the next person to notice might be the one waiting for that report.
+
+OriginSpan helps developers review changes like this and explore unfamiliar applications. Run a local SQL check, browse indexed evidence, or let an MCP client follow source references. You can start without a model, account or live database.
+
+[Try the example](#try-a-column-rename) · [Explore a repository](#pick-your-route) · [Contribute](#build-with-us) · [See the roadmap](https://github.com/kunaldrafts25/OriginSpan-MCP/issues/156)
 
 [![PyPI](https://img.shields.io/badge/PyPI-releases-3776AB)](https://pypi.org/project/originspan-mcp/#history)
 [![Release](https://img.shields.io/badge/Pilot_releases-available-008080)](https://github.com/kunaldrafts25/OriginSpan-MCP/releases)
@@ -11,6 +15,93 @@ Explore what an application does, what talks to what, where fields appear, and h
 [![License](https://img.shields.io/badge/License-Apache--2.0-green)](LICENSE)
 [![PyPI downloads per month](https://img.shields.io/pypi/dm/originspan-mcp?label=PyPI%20downloads%2Fmonth)](https://pypistats.org/packages/originspan-mcp)
 [![GitHub release asset downloads](https://img.shields.io/github/downloads/kunaldrafts25/OriginSpan-MCP/total?label=release%20asset%20downloads)](https://github.com/kunaldrafts25/OriginSpan-MCP/releases)
+
+[![Contributors](https://img.shields.io/github/contributors/kunaldrafts25/OriginSpan-MCP)](https://github.com/kunaldrafts25/OriginSpan-MCP/graphs/contributors)
+[![Closed pull requests](https://img.shields.io/github/issues-pr-closed-raw/kunaldrafts25/OriginSpan-MCP?label=closed%20PRs)](https://github.com/kunaldrafts25/OriginSpan-MCP/pulls?q=is%3Apr+is%3Aclosed)
+
+## Try a column rename
+
+**Source preview** · Install from this checkout with Python 3.12+ in a fresh virtual environment. The older pilot wheel below predates this command.
+
+```sh
+python -m pip install .
+```
+
+Save these two files in the current directory.
+
+```sql
+-- change.sql
+ALTER TABLE orders RENAME COLUMN customer_id TO buyer_id;
+```
+
+```sql
+-- report.sql
+SELECT customer_id FROM orders;
+SELECT customer_id FROM customers;
+```
+
+```sh
+originspan impact --migration change.sql report.sql
+```
+
+Expect one potential stale read on line 2 of `report.sql`. Try replacing it with `SELECT buyer_id AS customer_id FROM orders;` and run again. The alias keeps the output name while reading the new column.
+
+```mermaid
+flowchart TD
+    A["Rename orders.customer_id to buyer_id"] --> B["Check SQL consumers"]
+    B --> C["orders.customer_id"]
+    B --> D["customers.customer_id"]
+    B --> E["SELECT *"]
+    C --> F["Review the cited read"]
+    D --> G["Different table"]
+    E --> H["Coverage gap"]
+```
+
+[Supported SQL and limitations](docs/sql-impact-preview.md) · Results are advisory. The preview assumes one database and search path. A missing finding cannot establish deployment safety.
+
+## Build with us
+
+**Our goal is to show how a change travels from a database column through an application to its consumers.** Today we can inspect explicit SQL reads and explore application evidence. The [change review roadmap](https://github.com/kunaldrafts25/OriginSpan-MCP/issues/156) tracks revision comparison, application bindings and rollout questions separately.
+
+Real projects use aliases, repeated names and framework conventions. One small example where the tool points to the wrong table can improve the answer for every reviewer who encounters that pattern.
+
+| If you enjoy… | Start here | What helps reviewers |
+| --- | --- | --- |
+| Learning by example | [First contributions](https://github.com/kunaldrafts25/OriginSpan-MCP/issues?q=is%3Aopen+label%3A%22good+first+issue%22) | A tiny synthetic input and expected result |
+| Databases | [SQL and schema work](https://github.com/kunaldrafts25/OriginSpan-MCP/issues?q=is%3Aopen+SQL) | A true match and a similar case that must stay separate |
+| Interfaces | [Viewer issues](https://github.com/kunaldrafts25/OriginSpan-MCP/issues?q=is%3Aopen+viewer) | Keyboard steps, narrow layouts and accessible labels |
+| Developer tools | [MCP issues](https://github.com/kunaldrafts25/OriginSpan-MCP/issues?q=is%3Aopen+MCP) | A reproducible client setup and exact behavior |
+
+1. Read [CONTRIBUTING.md](CONTRIBUTING.md), check linked pull requests and leave a short plan on the issue.
+2. Use synthetic examples, add a focused regression test and run `python -m pip install '.[test]'` followed by `python -m pytest -q`.
+3. Open a focused PR linking the issue. Include what changed, how you checked it and what remains unsupported.
+
+### Where contributions have helped
+
+A snapshot of nine community-authored pull requests merged through #152, grouped by primary topic. Each PR counts once. See the [live contributor graph](https://github.com/kunaldrafts25/OriginSpan-MCP/graphs/contributors) and [latest merged work](https://github.com/kunaldrafts25/OriginSpan-MCP/pulls?q=is%3Apr+is%3Amerged).
+
+```mermaid
+pie showData
+    title Community contributions through PR 152
+    "SQL lineage and pagination" : 3
+    "Source and field evidence" : 2
+    "Viewer accessibility" : 1
+    "Evaluation" : 1
+    "Portable paths" : 1
+    "Client setup" : 1
+```
+
+- [#152](https://github.com/kunaldrafts25/OriginSpan-MCP/pull/152) · Document safe client token input and test redacted startup errors — [@nullviper1](https://github.com/nullviper1)
+- [#145](https://github.com/kunaldrafts25/OriginSpan-MCP/pull/145) · test(sql): add UNION ALL projection lineage fixture — [@gardemia-desing](https://github.com/gardemia-desing)
+- [#71](https://github.com/kunaldrafts25/OriginSpan-MCP/pull/71) · Stop SQL inventory pagination at the last full page — [@VENKATESH7569](https://github.com/VENKATESH7569)
+- [#70](https://github.com/kunaldrafts25/OriginSpan-MCP/pull/70) · test: cover Python sync and async function field provenance — [@brevitywithorion](https://github.com/brevitywithorion)
+- [#69](https://github.com/kunaldrafts25/OriginSpan-MCP/pull/69) · Add ambiguous field name and declaring entity discovery fixtures — [@ShashankS1011](https://github.com/ShashankS1011)
+- [#68](https://github.com/kunaldrafts25/OriginSpan-MCP/pull/68) · Add synthetic SQL lineage fixtures for CTEs CASE and aliases — [@ShashankS1011](https://github.com/ShashankS1011)
+- [#67](https://github.com/kunaldrafts25/OriginSpan-MCP/pull/67) · Give viewer registration, upload and search fields accessible names — [@sarthakshetty94](https://github.com/sarthakshetty94)
+- [#48](https://github.com/kunaldrafts25/OriginSpan-MCP/pull/48) · test: cover evaluation denominators and incomplete reviews — [@limeefun](https://github.com/limeefun)
+- [#46](https://github.com/kunaldrafts25/OriginSpan-MCP/pull/46) · test: cover portable source paths — [@dantebo3010](https://github.com/dantebo3010)
+
+## Installation and release status
 
 Use it with **Copilot or another MCP client**, or generate reports through the **optional local-model workflow**. The MCP evidence server itself does not require a model subscription.
 
