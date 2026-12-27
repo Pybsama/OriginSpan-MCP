@@ -59,9 +59,19 @@ flowchart TD
 
 [Supported SQL and limitations](docs/sql-impact-preview.md) · Results are advisory. The preview assumes one database and search path. A missing finding cannot establish deployment safety.
 
+## Review a branch
+
+When a branch adds one SQL migration under `migrations/`, compare it to a local target ref. OriginSpan resolves the merge base, then checks committed SQL consumers at the branch tip, **including files the PR never touched**.
+
+```sh
+originspan impact --base origin/main --head HEAD --format json
+```
+
+Run this in an approved checkout with both revisions available. Uncommitted edits are excluded. [Git scope and limits](docs/sql-impact-preview.md#compare-git-revisions-automatically) · [Reproduce the performance baseline](docs/impact-baseline.md)
+
 ## Build with us
 
-**Our goal is to show how a change travels from a database column through an application to its consumers.** Today we can inspect explicit SQL reads and explore application evidence. The [change review roadmap](https://github.com/kunaldrafts25/OriginSpan-MCP/issues/156) tracks revision comparison, application bindings and rollout questions separately.
+**Our goal is to show how a change travels from a database column through an application to its consumers.** Today we can inspect explicit SQL reads and explore application evidence. The [change review roadmap](https://github.com/kunaldrafts25/OriginSpan-MCP/issues/156) tracks broader revision support, application bindings and rollout questions separately.
 
 Real projects use aliases, repeated names and framework conventions. One small example where the tool points to the wrong table can improve the answer for every reviewer who encounters that pattern.
 
