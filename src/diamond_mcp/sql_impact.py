@@ -10,6 +10,10 @@ def _read(path: Path):
         raise ValueError("Expected a regular .sql file")
     with path.open("rb") as stream:
         data = stream.read(1_048_577)
+    return _parse(data)
+
+
+def _parse(data):
     if len(data) > 1_048_576:
         raise ValueError("SQL preview accepts at most 1 MiB per file")
     try:
@@ -38,8 +42,7 @@ def _table(table):
     return tuple(_name(part) for part in table.parts)
 
 
-def _change(path):
-    sql = _read(path)
+def _change(path, sql):
     error = "Expected one explicit ALTER TABLE RENAME COLUMN or DROP COLUMN"
     if len(sql) != 1 or not isinstance(sql[0], exp.Alter):
         raise ValueError(error)
@@ -100,10 +103,14 @@ def _reads(statement, change):
 
 
 def compare(migration: Path, queries: list[Path]) -> dict:
-    change = _change(migration)
+    return compare_inputs(migration, _read(migration),
+                          ((path, _read(path)) for path in dict.fromkeys(queries)))
+
+
+def compare_inputs(migration, sql, consumers):
+    change = _change(migration, sql)
     findings, gaps = [], []
-    for path in dict.fromkeys(queries):
-        statements = _read(path)
+    for path, statements in consumers:
         if not statements:
             gaps.append({"path": str(path), "reason": "Empty or unreadable SQL syntax"})
         for index, statement in enumerate(statements, 1):
@@ -124,6 +131,9 @@ def render(report):
     action = "drop" if change["replacement"] is None else f"rename to {change['replacement']}"
     lines = [f"{change['path']}:{change['line']}  {target}  (proposed {action})",
              f"Potential stale reads: {len(report['findings'])}"]
+    if "comparison" in report:
+        refs = report["comparison"]
+        lines.insert(0, f"Merge base {refs['base']} -> head {refs['head']} (committed SQL only)")
     lines.extend(f"  {item['path']}:{item['line']}" for item in report["findings"])
     lines.extend(f"Gap: {item['path']}  {item['reason']}" for item in report["gaps"])
     lines.append(f"Coverage: {report['coverage']}. Advisory only. No runtime verification.")
