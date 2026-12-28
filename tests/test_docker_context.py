@@ -368,7 +368,7 @@ def test_dockerignore_file_allowlist_does_not_admit_same_named_directory_subtree
     leaked = []
     for rule in allowed_files:
         sample = rule.replace("*", "extension_named")
-        for child in ("id_rsa", "nested/customer-export.csv"):
+        for child in ("id_rsa", "nested/customer-export.csv", "x\ny", "x\ny/id_rsa"):
             path = sample + "/" + child
             if _chain_included(path, matcher):
                 leaked.append(path)
