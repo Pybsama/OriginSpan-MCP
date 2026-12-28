@@ -20,6 +20,7 @@
 
 # Test target and render validation inputs (Dockerfile test target)
 !tests/*.py
+!tests/fixtures/mcp_tool_contract_v1.json
 !scripts/*.py
 !scripts/verify_viewer_state.mjs
 !render.yaml
@@ -50,6 +51,7 @@ demo/bank-of-anthos.zip/**
 demo/source.json/**
 .container-build/*.whl/*
 tests/*.py/*
+tests/fixtures/mcp_tool_contract_v1.json/**
 scripts/*.py/*
 scripts/verify_viewer_state.mjs/**
 render.yaml/**
