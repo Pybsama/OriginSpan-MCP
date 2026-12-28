@@ -343,9 +343,36 @@ def test_dockerignore_excludes_synthetic_workspace_secrets_and_customer_fixtures
         "scripts/customer-export/dump.sql",
         "evaluations/fixtures/customer-export.csv",
         "evaluations/fixtures/ambiguous/dump.sql",
+        # Directories named like allowlisted files must not admit their subtrees.
+        "src/diamond_mcp/customer_export.py/id_rsa",
+        "src/originspan/records.py/customer-export.csv",
+        "src/diamond_mcp/offline/runtime.py/dump.sql",
+        "tests/customer.py/records.csv",
+        "scripts/helper.py/id_rsa",
+        "src/diamond_mcp/viewer/index.html/private-key",
+        "demo/bank-of-anthos.zip/private-key",
+        "demo/source.json/customer-export.csv",
+        ".container-build/originspan-0.0.0-py3-none-any.whl/id_rsa",
+        "pyproject.toml/id_rsa",
+        "evaluations/fixtures/ambiguous/unknown.py/dump.sql",
     ]
     leaked = [path for path in disallowed if _chain_included(path, matcher)]
     assert leaked == [], f"Unexpected workspace paths allowed into Docker context: {leaked}"
+
+
+def test_dockerignore_file_allowlist_does_not_admit_same_named_directory_subtrees() -> None:
+    rules = read_dockerignore(DOCKERIGNORE_PATH)
+    matcher = Matcher(rules)
+    allowed_files = [rule[1:] for rule in rules if rule.startswith("!")]
+    assert allowed_files, ".dockerignore must allowlist build inputs"
+    leaked = []
+    for rule in allowed_files:
+        sample = rule.replace("*", "extension_named")
+        for child in ("id_rsa", "nested/customer-export.csv"):
+            path = sample + "/" + child
+            if _chain_included(path, matcher):
+                leaked.append(path)
+    assert leaked == [], f"Allowlisted file patterns admit directory subtrees: {leaked}"
 
 
 def test_dockerignore_retains_all_production_test_and_render_dockerfile_inputs() -> None:
