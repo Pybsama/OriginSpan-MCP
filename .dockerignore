@@ -22,6 +22,7 @@
 !tests/*.py
 !tests/fixtures/impact_samples.jsonl
 !tests/fixtures/impact_summary.md
+!tests/fixtures/mcp_tool_contract_v1.json
 !scripts/*.py
 !scripts/verify_viewer_state.mjs
 !render.yaml
@@ -54,6 +55,7 @@ demo/source.json/**
 tests/*.py/*
 tests/fixtures/impact_samples.jsonl/**
 tests/fixtures/impact_summary.md/**
+tests/fixtures/mcp_tool_contract_v1.json/**
 scripts/*.py/*
 scripts/verify_viewer_state.mjs/**
 render.yaml/**
