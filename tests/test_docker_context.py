@@ -270,6 +270,21 @@ def _dockerfile_copy_sources(dockerfile: Path) -> list[str]:
     return sources
 
 
+def _build_inputs(directory: Path) -> list[str]:
+    """Return files under a COPY directory, skipping caches and hidden files."""
+    inputs: list[str] = []
+    for path in sorted(directory.rglob("*")):
+        if not path.is_file():
+            continue
+        parts = path.relative_to(REPO_ROOT).parts
+        if any(part.startswith(".") or part == "__pycache__" or part.endswith(".egg-info") for part in parts):
+            continue
+        if path.suffix in {".pyc", ".pyo", ".pyd"}:
+            continue
+        inputs.append("/".join(parts))
+    return inputs
+
+
 def test_dockerignore_uses_default_deny_allowlist() -> None:
     rules = read_dockerignore(DOCKERIGNORE_PATH)
     assert rules, ".dockerignore must not be empty"
@@ -314,6 +329,20 @@ def test_dockerignore_excludes_synthetic_workspace_secrets_and_customer_fixtures
         "scripts/sub/.env",
         "tests/.env",
         "tests/data/leaked.env",
+        "src/diamond_mcp/id_rsa",
+        "tests/data/customer-export.csv",
+        "demo/customer-export/dump.sql",
+        "src/originspan/customer-export.csv",
+        "src/diamond_mcp/offline/id_rsa",
+        "src/diamond_mcp/viewer/dump.sql",
+        "src/customer-export/records.py",
+        "tests/customer-export.csv",
+        "tests/data/records.py",
+        "demo/dump.sql",
+        "scripts/id_rsa",
+        "scripts/customer-export/dump.sql",
+        "evaluations/fixtures/customer-export.csv",
+        "evaluations/fixtures/ambiguous/dump.sql",
     ]
     leaked = [path for path in disallowed if _chain_included(path, matcher)]
     assert leaked == [], f"Unexpected workspace paths allowed into Docker context: {leaked}"
@@ -330,14 +359,19 @@ def test_dockerignore_retains_all_production_test_and_render_dockerfile_inputs()
         "src/originspan/__init__.py",
         "src/diamond_mcp/server.py",
         "src/diamond_mcp/viewer/index.html",
-        "demo/README.md",
+        "src/diamond_mcp/offline/runtime.py",
+        "demo/BANK_OF_ANTHOS_LICENSE",
         "demo/bank-of-anthos.zip",
+        "demo/source.json",
+        "tests/conftest.py",
         "tests/test_docker_context.py",
         "scripts/validate_render.py",
         "scripts/resolve_docker_extras.py",
         "render.yaml",
         "Dockerfile.render",
-        "evaluations/fixtures/sample.txt",
+        "scripts/verify_viewer_state.mjs",
+        "evaluations/fixtures/ambiguous/dictionary.md",
+        "evaluations/fixtures/ambiguous/customer/model.py",
         "evaluations/fixtures/ambiguous/unknown.py",
         ".container-build/originspan-0.0.0-py3-none-any.whl",
     ]
@@ -350,6 +384,15 @@ def test_dockerignore_retains_all_production_test_and_render_dockerfile_inputs()
             continue
         for src in _dockerfile_copy_sources(df):
             sample = src.replace("*.whl", "originspan-0.0.0-py3-none-any.whl").rstrip("/")
+            source_path = REPO_ROOT / sample
+            if source_path.is_dir():
+                # Directories are not re-included wholesale; each build input
+                # inside them must be allowed by a bounded rule.
+                inputs = _build_inputs(source_path)
+                assert inputs, f"{name} COPY source {src!r} has no build inputs"
+                dropped = [path for path in inputs if not _chain_included(path, matcher)]
+                assert dropped == [], f"{name} COPY source {src!r} loses build inputs: {dropped}"
+                continue
             assert _chain_included(sample, matcher), (
                 f"{name} COPY source {src!r} is excluded by .dockerignore"
             )

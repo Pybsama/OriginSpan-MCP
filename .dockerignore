@@ -9,21 +9,26 @@
 !LICENSE
 !THIRD_PARTY_NOTICES.md
 !requirements-semantic-tested.txt
-!src
-!src/**
-!demo
-!demo/**
+!src/originspan/*.py
+!src/diamond_mcp/*.py
+!src/diamond_mcp/offline/*.py
+!src/diamond_mcp/viewer/index.html
+!demo/BANK_OF_ANTHOS_LICENSE
+!demo/bank-of-anthos.zip
+!demo/source.json
 !.container-build/*.whl
 
 # Test target and render validation inputs (Dockerfile test target)
-!tests
-!tests/**
-!scripts
-!scripts/**
+!tests/*.py
+!scripts/*.py
+!scripts/verify_viewer_state.mjs
 !render.yaml
 !Dockerfile.render
-!evaluations/fixtures
-!evaluations/fixtures/**
+!evaluations/fixtures/ambiguous/dictionary.md
+!evaluations/fixtures/ambiguous/unknown.py
+!evaluations/fixtures/ambiguous/contract/model.py
+!evaluations/fixtures/ambiguous/customer/model.py
+!evaluations/fixtures/ambiguous/logging/trace.py
 
 # Exclude generated caches, bytecode, and build metadata inside allowlisted trees
 **/__pycache__
