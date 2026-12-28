@@ -57,3 +57,10 @@ def test_environment_without_measurements_is_not_a_report():
     assert result.returncode == 2
     assert "no samples" in result.stderr
     assert not result.stdout
+
+
+def test_even_median_of_large_finite_samples_stays_finite():
+    row = {"queries": 20, "samples_seconds_mib": {"git": [[1e308, 2], [1e308, 3]]}}
+    result = run_reader(data=json.dumps(row))
+    assert result.returncode == 0, result.stderr
+    assert f"| 20 | git | 2 | {1e308:.4f} |" in result.stdout

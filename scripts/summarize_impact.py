@@ -4,7 +4,6 @@ from collections import defaultdict
 import json
 import math
 from pathlib import Path
-from statistics import median
 import sys
 
 
@@ -65,10 +64,16 @@ def summarize(lines):
     ]
     for (count, operation), pairs in sorted(groups.items()):
         seconds, peaks = zip(*pairs)
+        times = sorted(seconds)
+        middle = len(times) // 2
+        median_seconds = times[middle]
+        if len(times) % 2 == 0:
+            # Halve before adding so two large finite durations cannot overflow.
+            median_seconds = times[middle - 1] / 2 + times[middle] / 2
         # The harness rounds to milliseconds. An even sample count can add half a millisecond.
         table.append(
-            f"| {count} | {operation} | {len(pairs)} | {median(seconds):.4f} | "
-            f"{min(seconds):.3f} to {max(seconds):.3f} | {max(peaks):.1f} |"
+            f"| {count} | {operation} | {len(pairs)} | {median_seconds:.4f} | "
+            f"{times[0]:.3f} to {times[-1]:.3f} | {max(peaks):.1f} |"
         )
     return "\n".join(table)
 
