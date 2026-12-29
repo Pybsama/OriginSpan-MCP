@@ -1,6 +1,7 @@
 """Reproducible local CLI benchmark. Requires psutil and Git, no model or database."""
 import argparse
 import json
+import os
 import platform
 import subprocess
 import sys
@@ -12,6 +13,17 @@ import psutil
 import sqlglot
 
 
+def benchmark_env():
+    # Without a configured database URL the CLI uses SQLite under --state.
+    # Drop both namespaces before register can initialize any external store.
+    prefixes = ("ORIGINSPAN_", "DIAMOND_")
+    env = {key: value for key, value in os.environ.items() if not key.startswith(prefixes)}
+    for prefix in prefixes:
+        for setting in ("NEURAL_ENABLED", "PGVECTOR", "EXTERNAL_WORKERS", "ALLOW_GITHUB"):
+            env[prefix + setting] = "false"
+    return env
+
+
 def measure(root, *args, report=None):
     command = ["-m", "diamond_mcp.cli"]
     if report is not None:
@@ -20,7 +32,7 @@ def measure(root, *args, report=None):
     peak = 0
     with tempfile.TemporaryFile() as output:
         with subprocess.Popen([sys.executable, *command, *args],
-                              cwd=root, stdout=output) as process:
+                              cwd=root, env=benchmark_env(), stdout=output) as process:
             parent = psutil.Process(process.pid)
             while process.poll() is None:
                 try:
@@ -32,14 +44,14 @@ def measure(root, *args, report=None):
                 raise RuntimeError(f"CLI failed with status {process.returncode}")
         elapsed = time.perf_counter() - start
         output.seek(0)
-        return json.load(output), [round(elapsed, 3), round(peak / 1048576, 1)]
+        return json.load(output), [elapsed, round(peak / 1048576, 1)]
 
 
 def fixture(root, count):
     def git(*args):
         subprocess.run(["git", "-c", "user.name=Benchmark", "-c", "user.email=bench@example.org",
                         "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", *args],
-                       cwd=root, check=True, stdout=subprocess.DEVNULL)
+                       cwd=root, env=benchmark_env(), check=True, stdout=subprocess.DEVNULL)
 
     git("init", "-q")
     for i in range(count):
@@ -74,6 +86,7 @@ def run(root, count, repeats, mode, profile=False):
             seconds = sample["seconds"]
             seconds["other"] = round(row[0] - sum(seconds.values()), 6)
             details.setdefault("profile", {})[label] = sample
+        row[0] = round(row[0], 3)
         rows.setdefault(label, []).append(row)
         return result
 
@@ -112,7 +125,7 @@ if __name__ == "__main__":
         parser.error("--profile requires index analysis")
     print(json.dumps({"python": platform.python_version(), "os": platform.system(),
                       "sqlglot": sqlglot.__version__, "psutil": psutil.__version__,
-                      "git": subprocess.check_output(["git", "--version"], text=True).strip()}), flush=True)
+                      "git": subprocess.check_output(["git", "--version"], env=benchmark_env(), text=True).strip()}), flush=True)
     for count in args.counts:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve() / "repo"

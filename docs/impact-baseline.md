@@ -40,8 +40,11 @@ transaction by operation before changing cache or publication semantics.
 
 ### Reproduce the profile
 
-Use the setup below on Linux or Windows with local SQLite and embeddings
-disabled. Each command creates a new synthetic repository and state directory.
+Use the setup below on Linux or Windows. Each command creates a synthetic
+repository and a temporary SQLite state directory. The harness ignores
+inherited `ORIGINSPAN_*` and `DIAMOND_*` configuration for every child, including
+registration and search. It disables embeddings, pgvector, external workers
+and GitHub access for both ordinary and profiled runs.
 Repeat the pair three times. `--repeats` controls searches here, not analyses.
 
 ```sh
@@ -79,8 +82,10 @@ the wait for the parser process), and write (from the foreground lease renewal
 through completion). Reconciliation after the finalizer is listed separately
 as publish. Other is wall time minus these stages, including process startup,
 job checks, shutdown and parent polling. Lease thread and parser activity
-overlap these intervals and are never added again. Displayed values are
-rounded independently to milliseconds.
+overlap these intervals and are never added again. The harness now subtracts
+stages before rounding the wall sample to milliseconds. The original runs
+in this table used the millisecond wall sample for that subtraction, so
+their residuals include up to half a millisecond of rounding error.
 
 These observations use [7f8b788](https://github.com/kunaldrafts25/OriginSpan-MCP/commit/7f8b788e99459eb1a23da603bc0672c7f55e057b)
 on a shared Apple M1 Max (10 cores, 64 GiB, macOS 15.8), Python 3.12.16,
